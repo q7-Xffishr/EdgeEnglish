@@ -1,0 +1,18 @@
+{
+  "port": 8766,
+  "ollama": "http://127.0.0.1:11434",
+  "model": "qwen2.5:7b",
+  "keep_alive": "30m",
+  "num_ctx": 3072,
+  "timeout": 180,
+  "anki": {
+    "enabled": true,
+    "url": "http://127.0.0.1:8765",
+    "api_key": null,
+    "deck": "EdgeEnglish",
+    "model": "EdgeEnglish 单词",
+    "voice": "Microsoft Zira Desktop",
+    "rate": 0,
+    "copy_to_anki_media": true
+  }
+}

@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>EdgeEnglish 设置</title>
+<style>
+  :root{--blue:#2563eb;--line:#e6e8ee;}
+  *{box-sizing:border-box;}
+  body{
+    margin:0;padding:28px 16px 60px;background:#f5f6f8;
+    font-family:"Segoe UI","Microsoft YaHei","PingFang SC",Arial,sans-serif;
+    font-size:14px;color:#1e2430;line-height:1.6;
+  }
+  .wrap{max-width:760px;margin:0 auto;}
+  h1{font-size:20px;margin:0 0 4px;display:flex;align-items:center;gap:10px;}
+  h1 img{width:32px;height:32px;border-radius:9px;}
+  .sub{color:#8b95a7;font-size:13px;margin-bottom:22px;}
+  .box{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:16px;}
+  .box h2{font-size:14px;margin:0 0 12px;color:#2b3446;letter-spacing:.3px;}
+  .line{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px dashed #f0f1f5;}
+  .line:last-child{border-bottom:none;}
+  .line .lab{flex:0 0 130px;color:#5b6472;}
+  .line .val{flex:1 1 auto;word-break:break-all;}
+  .switch{position:relative;width:46px;height:25px;border-radius:999px;border:none;cursor:pointer;
+    background:#cbd5e1;transition:background .18s;padding:0;flex:0 0 auto;}
+  .switch::after{content:"";position:absolute;left:3px;top:3px;width:19px;height:19px;border-radius:50%;
+    background:#fff;transition:transform .18s;box-shadow:0 1px 3px rgba(0,0,0,.2);}
+  .switch.on{background:var(--blue);}
+  .switch.on::after{transform:translateX(21px);}
+  input[type=text]{
+    padding:7px 10px;border:1px solid #d8dce6;border-radius:9px;font-size:13px;
+    font-family:inherit;flex:1 1 auto;min-width:120px;
+  }
+  button{
+    padding:7px 14px;border-radius:9px;border:1px solid #d8dce6;background:#fff;
+    cursor:pointer;font-size:13px;font-family:inherit;color:#2b3446;
+  }
+  button:hover{background:#f3f5f9;}
+  button.primary{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:600;}
+  button.primary:hover{background:#1d4ed8;}
+  button:disabled{opacity:.55;cursor:default;}
+  .tags{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;}
+  .tag{display:inline-flex;align-items:center;gap:6px;background:#eef2ff;color:#31429a;
+    border-radius:9px;padding:4px 10px;font-size:13px;}
+  .tag button{border:none;background:transparent;padding:0 2px;color:#7c8bd4;font-size:15px;line-height:1;}
+  .tag button:hover{color:#e11d48;background:transparent;}
+  .hint{color:#8b95a7;font-size:12.5px;margin-top:8px;}
+  code{background:#f1f3f7;padding:1px 6px;border-radius:5px;font-family:Consolas,monospace;font-size:12.5px;}
+  .kbd{background:#2b3446;color:#fff;padding:1px 7px;border-radius:5px;font-size:12px;}
+  .ok{color:#16a34a;font-weight:600;}
+  .bad{color:#ef4444;font-weight:600;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1><img src="icons/icon48.png" alt="">EdgeEnglish 设置</h1>
+  <div class="sub">双击英文单词查词 · 划选英文句子讲解 · 一键存入 Excel 生词本</div>
+
+  <div class="box">
+    <h2>基本</h2>
+    <div class="line">
+      <span class="lab">总开关</span>
+      <button class="switch" id="swEnabled"></button>
+      <span class="hint" style="margin:0">关掉后所有网站都不响应</span>
+    </div>
+    <div class="line">
+      <span class="lab">运行范围</span>
+      <button id="btnModeAll">所有网站</button>
+      <button id="btnModeWhite">仅指定网站</button>
+    </div>
+    <div class="line">
+      <span class="lab">悬浮框</span>
+      <button class="switch" id="swAi"></button>
+      <span class="hint" style="margin:0">显示「AI 详解」按钮（关掉可只靠离线词库）</span>
+    </div>
+    <div class="line">
+      <span class="lab">自动发音</span>
+      <button class="switch" id="swSpeak"></button>
+      <span class="hint" style="margin:0">查词时自动朗读单词（用系统语音，离线）</span>
+    </div>
+  </div>
+
+  <div class="box">
+    <h2>网站名单</h2>
+    <div id="listDesc" class="hint" style="margin-top:0"></div>
+    <div class="line" style="margin-top:8px">
+      <input type="text" id="newHost" placeholder="输入域名，例如 mail.google.com">
+      <button id="addHost">添加</button>
+    </div>
+    <div class="tags" id="hostTags"></div>
+  </div>
+
+  <div class="box">
+    <h2>本机服务状态</h2>
+    <div class="line"><span class="lab">服务地址</span><span class="val"><code>http://127.0.0.1:8765</code></span></div>
+    <div class="line"><span class="lab">运行状态</span><span class="val" id="svcState">检测中…</span></div>
+    <div class="line"><span class="lab">离线词库</span><span class="val" id="dictState">—</span></div>
+    <div class="line"><span class="lab">AI 模型</span><span class="val" id="modelState">—</span></div>
+    <div class="line"><span class="lab">生词本</span><span class="val" id="xlsxState">—</span></div>
+    <div class="line" style="gap:8px;flex-wrap:wrap">
+      <button id="btnWarm" class="primary">🔥 预热模型（首次查词就快了）</button>
+      <button id="btnXlsx">📂 打开生词本</button>
+      <button id="btnFolder">📁 打开项目文件夹</button>
+    </div>
+    <div class="hint">
+      想换模型？打开 <code>server/config.json</code>，把 <code>"model"</code> 改成 <code>ollama list</code> 里的任意模型名，保存后重启服务。
+    </div>
+  </div>
+
+  <div class="box">
+    <h2>Anki 卡片</h2>
+    <div class="line">
+      <span class="lab">同步到 Anki</span>
+      <button class="switch" id="swAnki"></button>
+      <span class="hint" style="margin:0">关掉后只存 Excel 和本地文件，不推 Anki</span>
+    </div>
+    <div class="line">
+      <span class="lab">连接状态</span>
+      <span class="val" id="ankiConnect">检测中…</span>
+      <button id="btnAnkiTest">测试连接</button>
+    </div>
+    <div class="line">
+      <span class="lab">牌组名</span>
+      <input type="text" id="inpDeck" placeholder="EdgeEnglish">
+      <button id="btnSaveAnki" class="primary">保存</button>
+    </div>
+    <div class="line">
+      <span class="lab">卡片类型</span>
+      <input type="text" id="inpModel" placeholder="EdgeEnglish 单词">
+    </div>
+    <div class="line">
+      <span class="lab">发音声音</span>
+      <select id="selVoice" style="padding:7px 10px;border:1px solid #d8dce6;border-radius:9px;font-size:13px;font-family:inherit;flex:1 1 auto"></select>
+      <button id="btnTryVoice">试听</button>
+    </div>
+    <div class="line">
+      <span class="lab">卡片进度</span>
+      <span class="val" id="ankiProgress">—</span>
+    </div>
+    <div class="line" style="gap:8px;flex-wrap:wrap">
+      <button id="btnAnkiSync" class="primary">🔄 一键补同步</button>
+      <button id="btnAnkiExport">📄 生成导入文件</button>
+      <button id="btnAnkiFolder">📂 打开 anki 文件夹</button>
+    </div>
+    <div class="hint">
+      卡片同时保存在 <code>anki\cards.jsonl</code>，并导出成 <code>anki\导入到Anki.txt</code>；
+      发音 wav 在 <code>anki\media\</code> 并已复制进 Anki 媒体库。即使 Anki 没开也不会丢，打开后点「一键补同步」即可。
+    </div>
+  </div>
+
+  <div class="box">
+    <h2>怎么用</h2>
+    <div class="hint" style="margin:0;line-height:1.9">
+      1. 双击任意英文单词 → 单词<b>上方</b>浮出半透明释义框，点 <b>⭐ 保存单词</b> 存进 Excel。<br>
+      2. 用鼠标划选一段英文句子（标蓝）→ 浮出中文讲解框。<br>
+      3. 按 <span class="kbd">Esc</span> 关闭悬浮框；点空白处也会自动收起。<br>
+      4. 某些网站不想被它打扰 → 点浏览器右上角插件图标，把<b>本站开关</b>关掉。
+    </div>
+  </div>
+</div>
+<script src="options.js"></script>
+</body>
+</html>

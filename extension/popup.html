@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>EdgeEnglish 划词词典</title>
+<style>
+  :root{
+    --blue:#2563eb; --ok:#16a34a; --off:#ef4444; --line:rgba(0,0,0,.08);
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; width:330px; padding:14px 14px 12px;
+    font-family:"Segoe UI","Microsoft YaHei","PingFang SC",Arial,sans-serif;
+    font-size:13px; color:#1e2430; background:#f7f8fa;
+  }
+  .title{display:flex;align-items:center;gap:8px;margin-bottom:10px;}
+  .title img{width:26px;height:26px;border-radius:8px;}
+  .title h1{font-size:15px;margin:0;font-weight:700;letter-spacing:.2px;}
+  .title .ver{font-size:11px;color:#98a2b3;margin-left:auto;}
+
+  .card{
+    background:#fff;border:1px solid var(--line);border-radius:12px;
+    padding:10px 12px;margin-bottom:10px;
+  }
+  .anki-card{
+    background:linear-gradient(180deg,#f5fbf7,#fff);border-color:#d7ecdf;
+  }
+  .row{display:flex;align-items:center;gap:8px;padding:3px 0;}
+  .row .k{color:#7b8698;flex:0 0 auto;}
+  .row .v{margin-left:auto;font-weight:600;text-align:right;word-break:break-all;max-width:190px;}
+
+  .dot{width:8px;height:8px;border-radius:50%;background:#cbd5e1;flex:0 0 auto;}
+  .dot.on{background:var(--ok);box-shadow:0 0 0 3px rgba(22,163,74,.16);}
+  .dot.off{background:var(--off);box-shadow:0 0 0 3px rgba(239,68,68,.16);}
+
+  .site{
+    display:flex;align-items:center;gap:8px;
+    background:#eef4ff;border:1px solid #d6e4ff;border-radius:12px;padding:10px 12px;margin-bottom:10px;
+  }
+  .site .host{font-weight:700;font-size:13px;word-break:break-all;flex:1 1 auto;}
+  .switch{
+    position:relative;width:44px;height:24px;border-radius:999px;border:none;cursor:pointer;
+    background:#cbd5e1;transition:background .18s ease;flex:0 0 auto;padding:0;
+  }
+  .switch::after{
+    content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;
+    background:#fff;transition:transform .18s ease;box-shadow:0 1px 3px rgba(0,0,0,.2);
+  }
+  .switch.on{background:var(--blue);}
+  .switch.on::after{transform:translateX(20px);}
+  .switch:disabled{opacity:.5;cursor:default;}
+
+  .mode{display:flex;gap:6px;margin-top:8px;}
+  .mode button{
+    flex:1;padding:6px 8px;border-radius:9px;border:1px solid var(--line);
+    background:#fff;cursor:pointer;font-size:12px;font-family:inherit;color:#48536b;
+  }
+  .mode button.active{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:600;}
+
+  .actions{display:flex;gap:8px;}
+  .actions button{
+    flex:1;padding:8px 6px;border-radius:10px;border:1px solid var(--line);
+    background:#fff;cursor:pointer;font-size:12.5px;font-family:inherit;color:#2b3446;
+  }
+  .actions button:hover{background:#f1f3f7;}
+  .actions button.main{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:600;}
+  .actions button.main:hover{background:#1d4ed8;}
+
+  .tip{font-size:11.5px;color:#98a2b3;line-height:1.55;margin-top:8px;}
+  .warn{background:#fff7ed;border:1px solid #fed7aa;color:#b45309;border-radius:10px;
+    padding:8px 10px;font-size:12px;line-height:1.55;margin-bottom:10px;}
+  .warn b{display:block;margin-bottom:2px;}
+</style>
+</head>
+<body>
+  <div class="title">
+    <img src="icons/icon48.png" alt="">
+    <h1>EdgeEnglish 划词词典</h1>
+    <span class="ver" id="ver">v1.0</span>
+  </div>
+
+  <div id="offlineWarn" class="warn" style="display:none">
+    <b>本地服务没启动</b>
+    双击项目文件夹里的「启动 EdgeEnglish.bat」，再刷新本页。
+  </div>
+
+  <div class="site">
+    <span class="dot" id="siteDot"></span>
+    <span class="host" id="siteHost">读取中…</span>
+    <button class="switch" id="siteSwitch" title="在本站启用 / 停用"></button>
+  </div>
+
+  <div class="card">
+    <div class="row"><span class="k">本机服务</span><span class="v" id="svc">检测中…</span></div>
+    <div class="row"><span class="k">离线词库</span><span class="v" id="dict">—</span></div>
+    <div class="row"><span class="k">AI 模型</span><span class="v" id="model">—</span></div>
+    <div class="row"><span class="k">生词本</span><span class="v" id="vocab">—</span></div>
+  </div>
+
+  <div class="card anki-card">
+    <div class="row">
+      <span class="dot" id="ankiDot"></span>
+      <span class="k" style="color:#48536b;font-weight:600">Anki 卡片</span>
+      <span class="v" id="ankiState">检测中…</span>
+    </div>
+    <div class="row"><span class="k">牌组</span><span class="v" id="ankiDeck">—</span></div>
+    <div class="row"><span class="k">卡片进度</span><span class="v" id="ankiCards">—</span></div>
+    <div class="tip" id="ankiTip"></div>
+    <div class="actions" style="margin-top:8px">
+      <button id="ankiSync">🔄 一键补同步</button>
+      <button id="openAnkiFolder">📂 anki 文件夹</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row"><span class="k" style="color:#48536b;font-weight:600">插件运行范围</span></div>
+    <div class="mode">
+      <button data-mode="all" id="modeAll">所有网站都启用</button>
+      <button data-mode="whitelist" id="modeWhite">只在我选的网站</button>
+    </div>
+    <div class="tip" id="modeTip"></div>
+  </div>
+
+  <div class="actions">
+    <button class="main" id="openVocab">📂 打开生词本</button>
+    <button id="openOptions">⚙ 设置</button>
+  </div>
+
+  <div class="tip">
+    双击英文单词 = 查词；划选英文句子 = 讲解。<br>
+    <span id="shortcutHint"></span>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

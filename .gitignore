@@ -1,0 +1,40 @@
+# ---- 词典数据：自己下载 / 构建，不要提交（体积太大，GitHub 会拒收）----
+data/ecdict.csv
+server/data/ecdict.db
+server/data/*.db
+server/data/*.db-shm
+server/data/*.db-wal
+server/data/*.building
+tools/_dl/
+
+# ---- 个人使用数据（每人不同，不入库）----
+词汇本.xlsx
+词汇本.xlsx.writing
+anki/cards.jsonl
+anki/media/*
+!anki/media/.gitkeep
+anki/导入到Anki.txt
+anki/sync.log
+logs/*
+!logs/.gitkeep
+
+# ---- Python / Node ----
+__pycache__/
+*.py[cod]
+node_modules/
+.venv/
+
+# ---- 测试产物 ----
+.edgetest/
+.edgetest2/
+tools/_test.xlsx
+.tmp*
+
+# ---- 编辑器 / 系统 ----
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+prompt.txt

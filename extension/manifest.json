@@ -1,0 +1,43 @@
+{
+  "manifest_version": 3,
+  "name": "EdgeEnglish 划词词典",
+  "version": "1.1.0",
+  "description": "双击英文单词秒出释义，划选英文句子出中文讲解，一键存进 Excel 生词本并自动生成 Anki 卡片（带发音）。词库本机离线，AI 走你自己的 Ollama。",
+  "minimum_chrome_version": "110",
+  "permissions": ["storage", "contextMenus", "activeTab"],
+  "host_permissions": [
+    "http://127.0.0.1:8766/*",
+    "http://localhost:8766/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "EdgeEnglish 划词词典",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*", "file:///*"],
+      "js": ["content.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ]
+}
