@@ -83,6 +83,7 @@ LOG_LOCK = threading.Lock()
 
 # 本目录下的模块（server 目录已在 sys.path[0]，直接导入即可）
 import anki_cards  # noqa: E402
+import translate as tr  # noqa: E402
 import tts  # noqa: E402
 
 
@@ -370,6 +371,129 @@ def ai_explain_word(word: str, context: str = "") -> dict:
         "context_cn": str(data.get("context_cn", "")).strip(),
         "ms": int((time.time() - t0) * 1000),
     }
+
+
+CN2EN_SCHEMA_HINT = """严格输出一个 JSON 对象，不要输出任何其它文字，字段如下：
+{
+  "translation": "最地道最常用的英文译文（单词级只给那一个单词的原形；句子级给完整英文句子）",
+  "alternatives": ["备选说法1", "备选说法2"],
+  "note": "用词或搭配提示，40 字以内（比如该用哪个介词、口语还是书面）"
+}
+alternatives 给 0 到 3 个，不要凑数。"""
+
+
+def ai_translate_cn2en(text: str, kind: str = "sentence", context: str = "") -> dict:
+    """中文 → 英文（走本地模型）。"""
+    model = pick_model()
+    if kind == "word":
+        ask = (
+            f"请把下面的中文词翻译成最恰当的英文单词。\n\n【中文】{text}\n\n"
+            "要求：优先给最常用、最地道的那个单词的原形（动词用原形、名词用单数）；"
+            "如果中文是动宾短语（如“解决问题”），给对应的动词（solve）而不是名词。\n"
+        )
+    else:
+        ask = (
+            f"请把下面的中文翻译成自然地道的英文。\n\n【中文】{text}\n\n"
+            "要求：不要逐字直译；保持原文语气；专有名词按英文习惯处理。\n"
+        )
+    if context:
+        ask += f"\n【上下文】{context[:400]}\n"
+    ask += "\n" + CN2EN_SCHEMA_HINT
+
+    t0 = time.time()
+    res = ollama_post(
+        "/api/generate",
+        {
+            "model": model,
+            "system": SYS_TEACHER,
+            "prompt": ask,
+            "stream": False,
+            "format": "json",
+            "keep_alive": CFG["keep_alive"],
+            "options": {"temperature": 0.3, "num_ctx": CFG["num_ctx"], "num_predict": 500},
+        },
+    )
+    raw = (res.get("response") or "").strip()
+    data = _parse_json(raw) or {}
+    alts = [str(a).strip() for a in (data.get("alternatives") or []) if str(a).strip()][:3]
+    return {
+        "ok": True, "model": model, "kind": kind,
+        "translation": str(data.get("translation", "")).strip(),
+        "alternatives": alts,
+        "note": str(data.get("note", "")).strip(),
+        "raw": "" if data else raw,
+        "ms": int((time.time() - t0) * 1000),
+    }
+
+
+def do_translate(text: str, want_ai: bool = False) -> dict:
+    """中英双向翻译的统一入口（桌面小窗和插件都能用）。"""
+    t0 = time.time()
+    text = re.sub(r"\s+", " ", (text or "").strip())
+    if not text:
+        return {"ok": False, "error": "内容是空的"}
+    if len(text) > 800:
+        text = text[:800]
+
+    d = tr.detect(text)
+    out = {
+        "ok": True,
+        "query": text,
+        "direction": d["direction"],
+        "kind": d["kind"],
+    }
+
+    # ---------------- 英 → 中 ----------------
+    if d["direction"] == "en2zh":
+        if d["kind"] == "word":
+            found = lookup_word(text)
+            if found.get("found"):
+                out["entry"] = found["entry"]
+                out["source"] = "dict"
+            else:
+                try:
+                    out["ai"] = ai_explain_word(found.get("query") or text, "")
+                    out["source"] = "ai"
+                except Exception as e:
+                    out["ok"] = False
+                    out["error"] = f"词库没收录，AI 也调用失败：{e}"
+        else:
+            try:
+                out["ai"] = ai_explain_sentence(text, "")
+                out["source"] = "ai"
+                out["translation"] = out["ai"].get("translation", "")
+            except Exception as e:
+                out["ok"] = False
+                out["error"] = f"AI 翻译失败：{e}"
+        out["ms"] = int((time.time() - t0) * 1000)
+        return out
+
+    # ---------------- 中 → 英 ----------------
+    cands = []
+    if d["kind"] == "word":
+        cands = tr.cn_candidates(text, limit=8)
+        if cands:
+            info = tr.enrich([c["word"] for c in cands])
+            for c in cands:
+                c.update(info.get(c["word"], {}))
+
+    out["candidates"] = cands
+    out["cn_index_ready"] = tr.cn_index_ready()
+
+    # 词级且有词库候选 → 直接给，不打扰模型（秒回）
+    need_ai = want_ai or d["kind"] == "sentence" or not cands
+    if need_ai:
+        try:
+            out["ai"] = ai_translate_cn2en(text, d["kind"])
+            out["source"] = "ai" if not cands else "dict+ai"
+        except Exception as e:
+            out["source"] = "dict"
+            out["ai_error"] = str(e)
+    else:
+        out["source"] = "dict"
+
+    out["ms"] = int((time.time() - t0) * 1000)
+    return out
 
 
 def _parse_json(text: str) -> dict | None:
@@ -939,6 +1063,7 @@ class Handler(BaseHTTPRequestHandler):
                 "ollama_online": bool(models),
                 "models": models,
                 "xlsx": xlsx_stats(),
+                "cn_index_ready": tr.cn_index_ready(),
                 "anki": {
                     "enabled": bool(anki_cfg().get("enabled", True)),
                     "online": anki_online(),
@@ -947,6 +1072,30 @@ class Handler(BaseHTTPRequestHandler):
                     "cards": anki_cards.stats(anki_cards_path()),
                 },
             })
+
+        if path == "/speak":
+            """朗读一个英文词（桌面小窗用）：生成 wav 并播放，不写进 anki 目录。"""
+            word = clean_word(str((qs.get("w") or [""])[0]))
+            if not word:
+                return self._send({"ok": False, "error": "单词为空"})
+            try:
+                cache = os.path.join(ROOT_DIR, "logs", "tts")
+                name = tts.ensure_audio(
+                    word, cache,
+                    voice=anki_cfg().get("voice", ""),
+                    rate=int(anki_cfg().get("rate", 0) or 0),
+                )
+                if not name:
+                    return self._send({"ok": False, "error": "生成发音失败"})
+                path_wav = os.path.join(cache, name)
+                try:
+                    import winsound
+                    winsound.PlaySound(path_wav, winsound.SND_FILENAME | winsound.SND_ASYNC)
+                except Exception as e:
+                    return self._send({"ok": False, "error": f"播放失败：{e}"})
+                return self._send({"ok": True, "file": path_wav})
+            except Exception as e:
+                return self._send({"ok": False, "error": str(e)})
 
         if path == "/anki/status":
             return self._send(anki_status())
@@ -1061,6 +1210,15 @@ class Handler(BaseHTTPRequestHandler):
                 })
             except Exception as e:
                 log(f"[explain] 失败: {e}")
+                return self._send({"ok": False, "error": str(e)})
+
+        if path == "/translate":
+            text = str(body.get("text") or body.get("q") or "").strip()
+            want_ai = bool(body.get("ai", False))
+            try:
+                return self._send(do_translate(text, want_ai))
+            except Exception as e:
+                log(f"[translate] 失败: {e}")
                 return self._send({"ok": False, "error": str(e)})
 
         if path == "/save":

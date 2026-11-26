@@ -21,6 +21,21 @@ AI 讲解用你本机的 [Ollama](https://ollama.com/)，卡片推进 [Anki](htt
 | 🎧 **离线词库** | ECDICT 完整版转 SQLite，77 万词毫秒级查询，查不到的词自动转 AI |
 | 🌐 **任意网站可用** | 默认所有网站生效；可一键关掉当前网站，或切换成「只在指定网站」白名单模式 |
 | 💾 **Anki 没开也不丢** | 卡片先落在本地 `anki/` 目录，Anki 打开后「一键补同步」即可 |
+| 🖥️ **桌面词典小窗** | 常驻置顶的中英双向翻译小窗，`Ctrl+Alt+E` 随时唤起；不装浏览器也能查词、存词、做卡 |
+| 🔄 **中 → 英反查** | 词库反查给候选词（9.4 万中文词条），整句走本地模型；和英→中同一套视觉与保存链路 |
+
+## 两种用法
+
+### 1. 浏览器里划词（Edge 扩展）
+
+双击英文单词 → 释义浮在单词上方；拖选句子 → 中文讲解。适合读网页、看文档时随手查。
+
+### 2. 桌面常驻小窗（不看浏览器也能用）
+
+无边框、半透明、**始终置顶**的中英双向翻译窗，输入中文出英文、输入英文出中文，
+查到满意的词一键存进同一个生词本、同一个 Anki 牌组。
+
+`Ctrl+Alt+E` 在任何程序里都能把它唤到最前；点 ✕ 收进系统托盘不退出。
 
 ## 截图
 
@@ -32,24 +47,29 @@ AI 讲解用你本机的 [Ollama](https://ollama.com/)，卡片推进 [Anki](htt
 |---|---|
 | ![弹窗](docs/screenshots/popup.png) | ![设置](docs/screenshots/options.png) |
 
+| 桌面窗：英 → 中 | 桌面窗：中 → 英 | 桌面窗：整句讲解 |
+|---|---|---|
+| ![桌面英中](docs/screenshots/desktop-en-zh.png) | ![桌面中英](docs/screenshots/desktop-cn-en.png) | ![桌面句子](docs/screenshots/desktop-sentence.png) |
+
 ## 工作原理
 
 ```
-   Edge 浏览器                             你的电脑（全部本地）
-┌──────────────────┐        ┌──────────────────────────────────────┐
-│  content.js      │        │  Python 本地服务  127.0.0.1:8766     │
-│  双击/划选/悬浮框 │ ─────▶ │  ├─ 查词    ECDICT SQLite (77 万词)  │
-│  （Shadow DOM）   │  消息  │  ├─ 讲解    Ollama qwen2.5:7b        │
-└──────────────────┘        │  ├─ 保存    xlsx_lite → 词汇本.xlsx  │
-                            │  └─ 卡片    tts.py → wav             │
-┌──────────────────┐        │             anki_cards.py            │
-│  popup / options │ ─────▶ └───────────────┬──────────────────────┘
-│  站点开关 / 状态  │                        │ AnkiConnect (8765)
-└──────────────────┘                        ▼
-                            ┌──────────────────────────────┐
-                            │  Anki 牌组 EdgeEnglish        │
-                            │  └─ 卡片含 [sound:word.wav]  │
-                            └──────────────────────────────┘
+   Edge 浏览器                         你的电脑（全部本地）
+┌──────────────────┐      ┌──────────────────────────────────────┐
+│  content.js      │      │  Python 本地服务  127.0.0.1:8766     │
+│  双击/划选/悬浮框 │ ───▶ │  ├─ 查词    ECDICT SQLite (77 万词)  │
+│  （Shadow DOM）   │      │  ├─ 中→英   cn_index.db (9.4 万条)   │
+└──────────────────┘      │  ├─ 讲解    Ollama qwen2.5:7b        │
+                          │  ├─ 保存    xlsx_lite → 词汇本.xlsx  │
+┌──────────────────┐      │  └─ 卡片    tts.py → wav             │
+│  桌面词典小窗     │ ───▶ │             anki_cards.py            │
+│  Qt 无边框置顶    │      └───────────────┬──────────────────────┘
+└──────────────────┘                      │ AnkiConnect (8765)
+                                          ▼
+                          ┌──────────────────────────────┐
+                          │  Anki 牌组 EdgeEnglish        │
+                          │  └─ 卡片含 [sound:word.wav]  │
+                          └──────────────────────────────┘
 ```
 
 > 端口说明：**8765 留给 AnkiConnect**（它固定用这个端口），本项目自己的服务用 **8766**。
@@ -64,15 +84,19 @@ EdgeEnglish/
 │  ├─ background.js        转发请求、站点开关、右键菜单
 │  ├─ popup.html/js        工具栏弹窗
 │  └─ options.html/js      设置页
+├─ desktop/                桌面词典小窗（Qt）
+│  └─ main.py              无边框置顶窗 + 托盘 + 全局热键
 ├─ server/                 本地服务
-│  ├─ server.py            接口：查词 / AI / 保存 / Anki 流水线
+│  ├─ server.py            接口：查词 / 翻译 / AI / 保存 / Anki 流水线
+│  ├─ translate.py         中英双向翻译核心逻辑
 │  ├─ anki_cards.py        AnkiConnect 客户端 + 卡片渲染
 │  ├─ tts.py               系统语音 → WAV 发音
 │  ├─ xlsx_lite.py         纯标准库读写 xlsx（不依赖 openpyxl）
 │  ├─ config.json          配置
-│  └─ data/ecdict.db       离线词库（需自行构建，不入库）
+│  └─ data/                词库（需自行构建，不入库）
 ├─ anki/                   卡片数据（cards.jsonl / media / 导入文件）
 ├─ tools/                  构建与测试脚本
+├─ 桌面词典.vbs            启动桌面小窗（无窗口）
 └─ 词汇本.xlsx             生词本（运行后自动生成）
 ```
 
@@ -92,10 +116,11 @@ ollama pull qwen2.5:7b        # 中文讲解效果最好的小模型
 
 ```bash
 node tools/download_ecdict.mjs   # 下载 ECDICT 词表（约 63 MB）
-python tools/build_dict.py       # 转成 SQLite（约 110 MB，含 6.9 万条变形索引）
+python tools/build_dict.py       # 英→中词库（约 110 MB，含 6.9 万条变形索引）
+python tools/build_cn_index.py   # 中→英反查索引（约 7 MB，9.4 万中文词条）
 ```
 
-> 词库文件不进 Git，所以克隆后必须自己跑这两步。
+> 词库文件不进 Git，所以克隆后必须自己跑这几步。
 
 ### 3. 启动本地服务
 
@@ -111,6 +136,17 @@ python tools/build_dict.py       # 转成 SQLite（约 110 MB，含 6.9 万条�
 Anki → **工具 → 插件 → 获取插件** → 输入 `2055492159` → 确定 → 重启 Anki。
 
 用的时候 Anki 要开着；没开也不会丢数据（见下）。
+
+### 5. 装桌面词典（可选，想用桌面小窗就装）
+
+只需要 Qt 运行库（约 200 MB，装进项目自带的 `server/vendor`，不污染系统 Python）：
+
+```bash
+python -m pip install --target server/vendor -i https://pypi.tuna.tsinghua.edu.cn/simple PySide6-Essentials
+```
+
+然后双击 `桌面词典.vbs`（或运行 `创建桌面快捷方式.bat` 把图标放到桌面）。
+
 
 ### 5. 加载扩展
 
@@ -140,10 +176,33 @@ Anki → **工具 → 插件 → 获取插件** → 输入 `2055492159` → 确�
 
 牌组名、卡片类型名、发音声音也可以在**设置页**里直接改，会自动写回配置。
 
+## 桌面词典怎么用
+
+| 操作 | 效果 |
+|---|---|
+| 双击桌面 `EdgeEnglish 桌面词典` | 打开小窗（已在运行就直接唤到最前，不会开第二个） |
+| `Ctrl+Alt+E` | 任何程序里都能把它唤到最前并聚焦输入框 |
+| 输入中文 / 英文 + 回车 | 自动判断方向：中文出英文候选，英文出音标释义 |
+| 点右边的候选词 | 跳去查这个英文词的中文释义 |
+| `⭐ 保存单词` | 写进同一个 `词汇本.xlsx`，并自动做 Anki 卡片 |
+| `🤖 AI` | 让本地模型给更地道的英译 / 更详细的单词讲解 |
+| `🔊` | 用系统语音朗读 |
+| `Esc` 或点 `✕` | 收进系统托盘（不退出）；托盘图标点一下再弹出 |
+| 拖动窗口任意位置 | 移动位置，下次打开还在原地 |
+
 ## 常见问题
 
 **双击没反应？**
 `edge://extensions/` 确认扩展已启用 → 点插件图标看「本机服务」是否在线 → 确认本站开关是开的 → 刷新页面（刚装完插件时已打开的标签页需要刷新）。
+
+**桌面词典打不开 / 一闪而过？**
+多半是没装 Qt：按上面第 5 步执行那条 `pip install` 命令。也可以双击 `桌面词典（调试）.bat`，黑窗口里会写具体错误。
+
+**桌面词典一直盖住别的窗口？**
+它本来就是置顶的。点 `✕` 收进托盘，需要时用 `Ctrl+Alt+E` 唤出来。
+
+**`Ctrl+Alt+E` 没反应？**
+可能被别的软件占用了（某些截图/输入法工具会占用）。小窗标题栏右侧会显示「热键被占用」，这时从桌面图标或托盘打开即可。
 
 **卡片没进 Anki？**
 1. Anki 是否开着？
@@ -165,14 +224,17 @@ Anki 里「工具 → 检查媒体」刷新媒体索引；设置页可以换发�
 
 ## 自测
 
-仓库自带真实环境测试（会启动无头 Edge）：
+仓库自带真实环境测试（会启动无头 Edge 和真实 Qt 窗口）：
 
 ```bash
 python server/server.py &          # 先起服务
-node tools/smoke_test.mjs          # 接口冒烟
-node tools/e2e_test.mjs            # 端到端：模拟双击 / 划选 / 保存 / 站点开关
+node tools/smoke_test.mjs          # 接口冒烟（查词 / 变形 / AI / 存表 / 去重）
+node tools/e2e_test.mjs            # 浏览器端到端：模拟双击 / 划选 / 保存 / 站点开关
 node tools/ui_test.mjs             # 弹窗与设置页界面
 python tools/test_xlsx.py          # xlsx 读写往返
+python tools/test_translate.py     # 中英双向翻译与反查
+python tools/test_desktop.py       # 桌面窗：窗口属性 / 像素 / 双向翻译 / 保存
+python desktop/main.py --selftest  # 生成桌面窗截图
 ```
 
 ## 致谢
@@ -180,6 +242,7 @@ python tools/test_xlsx.py          # xlsx 读写往返
 - [ECDICT](https://github.com/skywind3000/ECDICT) —— 开源英汉词典数据
 - [AnkiConnect](https://ankiweb.net/shared/info/2055492159) —— Anki 的本地 HTTP 接口
 - [Ollama](https://ollama.com/) 与 Qwen 模型
+- [Qt for Python (PySide6)](https://doc.qt.io/qtforpython/) —— 桌面小窗
 
 ## 许可证
 

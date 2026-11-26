@@ -23,6 +23,11 @@ __pycache__/
 *.py[cod]
 node_modules/
 .venv/
+# 桌面词典的 Qt 运行库（214 MB，用 pip 装，不入库）
+server/vendor/
+# 中文→英文反查索引（由 tools/build_cn_index.py 生成）
+server/data/cn_index.db
+server/data/cn_index.db.*
 
 # ---- 测试产物 ----
 .edgetest/
