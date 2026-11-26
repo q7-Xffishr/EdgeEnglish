@@ -154,6 +154,19 @@ ok("保存后按钮反馈已存入", "已存入" in win.btn_save.text(), win.btn
 ok("卡片进入队列或已同步", after["anki"]["cards"]["total"] >= 1,
    _json.dumps(after["anki"]["cards"], ensure_ascii=False))
 
+# ---------- 9 显示/隐藏回归（"窗口在但看不见" 那个 bug）----------
+win.show_and_focus()
+wait(400)
+ok("show_and_focus 后窗口可见", win.isVisible())
+win.hide_to_tray("回归测试")
+wait(400)
+ok("hide_to_tray 后窗口隐藏", not win.isVisible())
+# 跨线程唤起：模拟第二个实例 ping 过来的场景
+import threading as _th  # noqa: E402
+_th.Thread(target=win.show_requested.emit, daemon=True).start()
+wait(700)
+ok("跨线程 signal 能把窗口唤回来", win.isVisible())
+
 # ---------- 汇总 ----------
 win.hide()
 passed = sum(1 for _, p, _ in results if p)

@@ -28,6 +28,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from ctypes import wintypes
+from datetime import datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -69,6 +70,19 @@ from PySide6.QtWidgets import (  # noqa: E402
 
 API = os.environ.get("EE_API", "http://127.0.0.1:8766")
 INSTANCE_PORT = 8767
+LOG_PATH = os.path.join(ROOT, "logs", "desktop.log")
+
+
+def log(msg: str) -> None:
+    """桌面窗自己的日志，出问题时先看 logs/desktop.log。"""
+    line = f"{datetime.now():%Y-%m-%d %H:%M:%S}  {msg}"
+    print(line, flush=True)
+    try:
+        os.makedirs(os.path.dirname(LOG_PATH), exist_ok=True)
+        with open(LOG_PATH, "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except Exception:
+        pass
 
 # ---------------- 视觉常量（和浏览器插件保持一致） ----------------
 C_BG = QColor(255, 255, 255, 216)          # rgba(255,255,255,.85)
@@ -147,13 +161,68 @@ def keep(task: Task, store: list) -> Task:
 # Windows 原生小工具
 # ==========================================================================
 user32 = ctypes.windll.user32
+kernel32 = ctypes.windll.kernel32
 WM_HOTKEY = 0x0312
 MOD_ALT, MOD_CONTROL, MOD_NOREPEAT = 0x0001, 0x0002, 0x4000
 VK_E = 0x45
 HOTKEY_ID = 0xA1
 
 
+class HotkeyThread(threading.Thread):
+    """在独立线程里跑原生 Win32 消息循环来接收全局热键。
+
+    为什么不用 Qt 的 nativeEventFilter：实测把 hotkey 注册到线程队列或
+    窗口句柄上，Qt 的事件泵都不一定把 WM_HOTKEY 转给我们；而自己在这个
+    线程里 GetMessage 是 100% 能收到的标准做法。
+    """
+
+    def __init__(self, on_hotkey, vk: int = VK_E, hotkey_id: int = HOTKEY_ID):
+        super().__init__(daemon=True, name="ee-hotkey")
+        self._cb = on_hotkey
+        self.vk = vk
+        self.hotkey_id = hotkey_id
+        self.ok = False
+        self._ready = threading.Event()
+        self._stop = False
+
+    def run(self):
+        self.ok = bool(
+            user32.RegisterHotKey(None, self.hotkey_id,
+                                  MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, self.vk)
+        )
+        self._ready.set()
+        if not self.ok:
+            return
+        msg = wintypes.MSG()
+        while not self._stop:
+            got = user32.GetMessageW(ctypes.byref(msg), None, 0, 0)
+            if got <= 0:
+                break
+            if msg.message == WM_HOTKEY and msg.wParam == self.hotkey_id:
+                try:
+                    self._cb()
+                except Exception as e:
+                    log(f"热键回调出错: {e}")
+        try:
+            user32.UnregisterHotKey(None, self.hotkey_id)
+        except Exception:
+            pass
+
+    def wait_ready(self, timeout=3.0) -> bool:
+        self._ready.wait(timeout)
+        return self.ok
+
+    def stop(self):
+        self._stop = True
+        try:
+            user32.PostThreadMessageW(self.native_id, 0x0012, 0, 0)  # WM_QUIT
+        except Exception:
+            pass
+
+
 class HotkeyFilter(QAbstractNativeEventFilter):
+    """备用：万一热键被投递到 Qt 窗口，也能兜住。"""
+
     def __init__(self, on_hotkey):
         super().__init__()
         self._cb = on_hotkey
@@ -168,21 +237,6 @@ class HotkeyFilter(QAbstractNativeEventFilter):
         except Exception:
             pass
         return False, 0
-
-
-def register_hotkey() -> bool:
-    try:
-        ok = user32.RegisterHotKey(None, HOTKEY_ID, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_E)
-        return bool(ok)
-    except Exception:
-        return False
-
-
-def unregister_hotkey() -> None:
-    try:
-        user32.UnregisterHotKey(None, HOTKEY_ID)
-    except Exception:
-        pass
 
 
 class SingleInstance:
@@ -348,6 +402,9 @@ QLabel#dir {{ font-size: 11.5px; color: {C_MUTED}; }}
 
 
 class DesktopDict(QWidget):
+    # 跨线程唤起窗口：网络监听线程里只能 emit 信号，不能直接碰 GUI
+    show_requested = Signal()
+
     def __init__(self):
         super().__init__()
         self.setWindowFlags(
@@ -367,6 +424,8 @@ class DesktopDict(QWidget):
 
         self._build_ui()
         self._restore_geometry()
+        self.show_requested.connect(self.show_and_focus)
+        log(f"窗口创建完成，位置 ({self.x()},{self.y()}) 尺寸 {self.width()}x{self.height()}")
 
     # ---------------- UI ----------------
     def _build_ui(self):
@@ -393,11 +452,11 @@ class DesktopDict(QWidget):
         btn_hide = QPushButton("─")
         btn_hide.setObjectName("ghost")
         btn_hide.setToolTip("收进托盘")
-        btn_hide.clicked.connect(self.hide_to_tray)
+        btn_hide.clicked.connect(lambda: self.hide_to_tray("点最小化"))
         btn_close = QPushButton("✕")
         btn_close.setObjectName("ghost")
         btn_close.setToolTip("收进托盘（不会退出程序）")
-        btn_close.clicked.connect(self.hide_to_tray)
+        btn_close.clicked.connect(lambda: self.hide_to_tray("点关闭"))
         head.addWidget(self.dot)
         head.addWidget(title)
         head.addStretch(1)
@@ -511,20 +570,50 @@ class DesktopDict(QWidget):
             pass
 
     # ---------------- 显示/隐藏 ----------------
+    SWP_NOSIZE = 0x0001
+    SWP_NOMOVE = 0x0002
+    SWP_SHOWWINDOW = 0x0040
+    HWND_TOPMOST = -1
+
     def show_and_focus(self):
-        self.show()
-        self.raise_()
-        self.activateWindow()
+        """把窗口显示出来并置顶（多重保险，防止出现"窗口在但看不见"）。"""
+        try:
+            # 先取消最小化，再 showNormal，最后再 show 一次
+            self.setWindowState(self.windowState() & ~Qt.WindowMinimized | Qt.WindowActive)
+            self.showNormal()
+            self.show()
+            self.raise_()
+            self.activateWindow()
+            # 直接调 Win32 强制置顶并显示，绕过某些环境下 Qt 的延迟
+            user32.SetWindowPos(
+                int(self.winId()), self.HWND_TOPMOST, 0, 0, 0, 0,
+                self.SWP_NOMOVE | self.SWP_NOSIZE | self.SWP_SHOWWINDOW,
+            )
+        except Exception as e:
+            log(f"show_and_focus 出错: {e}")
         self.input.setFocus()
         self.input.selectAll()
+        log(f"显示窗口 ({self.x()},{self.y()}) 可见={self.isVisible()}")
 
-    def hide_to_tray(self):
+    def hide_to_tray(self, reason: str = "手动"):
         self._save_geometry()
         self.hide()
+        log(f"隐藏到托盘（{reason}）")
+        tray = getattr(self, "_tray", None)
+        if tray and not getattr(self, "_tray_tip_shown", False):
+            self._tray_tip_shown = True
+            try:
+                tray.showMessage(
+                    "桌面词典还在运行",
+                    "窗口已收进托盘；按 Ctrl+Alt+E 或点托盘图标可重新打开。",
+                    QSystemTrayIcon.Information, 3500,
+                )
+            except Exception:
+                pass
 
     def keyPressEvent(self, ev):  # noqa: N802
         if ev.key() == Qt.Key_Escape:
-            self.hide_to_tray()
+            self.hide_to_tray("按了 Esc")
             return
         super().keyPressEvent(ev)
 
@@ -976,13 +1065,17 @@ def main() -> int:
     app.setApplicationName("EdgeEnglish 桌面词典")
 
     testing = "--selftest" in sys.argv
+    log("=" * 50)
+    log(f"启动桌面词典  pid={os.getpid()}  api={API}  selftest={testing}")
 
     # 单实例：已经有窗口就把它唤出来，然后退出（自测模式跳过，方便并发跑）
     inst = SingleInstance()
     if not testing:
         if not inst.acquire():
-            inst.ping_existing()
+            ok = inst.ping_existing()
+            log(f"检测到已有实例，已请求唤出窗口（成功={ok}），本次启动退出")
             return 0
+        log("本进程是第一个实例")
 
     win = DesktopDict()
 
@@ -995,7 +1088,7 @@ def main() -> int:
         tray.setToolTip("EdgeEnglish 桌面词典（Ctrl+Alt+E 唤起）")
         menu = QMenu()
         act_show = QAction("显示 / 隐藏", menu)
-        act_show.triggered.connect(lambda: win.hide_to_tray() if win.isVisible() else win.show_and_focus())
+        act_show.triggered.connect(lambda: win.hide_to_tray("托盘菜单") if win.isVisible() else win.show_and_focus())
         act_vocab = QAction("打开生词本", menu)
         act_vocab.triggered.connect(lambda: _fire("/open-file"))
         act_folder = QAction("打开 anki 文件夹", menu)
@@ -1011,24 +1104,42 @@ def main() -> int:
         tray.setContextMenu(menu)
         tray.activated.connect(
             lambda reason: win.show_and_focus()
-            if reason == QSystemTrayIcon.Trigger else None)
+            if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick) else None)
         tray.show()
+        win._tray = tray
+        log("托盘图标已创建")
+    else:
+        log("系统托盘不可用（窗口只能靠热键/快捷方式唤起）")
 
-    # 全局快捷键
-    hk = HotkeyFilter(lambda: win.show_and_focus())
-    app.installNativeEventFilter(hk)
-    if register_hotkey():
+    # 全局快捷键：独立线程原生消息循环（Qt 事件泵不一定会转发 WM_HOTKEY）
+    hk_thread = HotkeyThread(lambda: win.show_requested.emit())
+    hk_thread.start()
+    if hk_thread.wait_ready():
         win.head_hint.setText("Ctrl+Alt+E")
+        log("已注册全局热键 Ctrl+Alt+E（独立线程）")
     else:
         win.head_hint.setText("热键被占用")
-    app.aboutToQuit.connect(unregister_hotkey)
+        log("全局热键 Ctrl+Alt+E 注册失败（被其它软件占用）")
+    # 备用通道
+    app.installNativeEventFilter(HotkeyFilter(lambda: win.show_requested.emit()))
 
-    inst.listen(lambda: QTimer.singleShot(0, win.show_and_focus))
+    def _cleanup_hotkey():
+        try:
+            hk_thread.stop()
+        except Exception:
+            pass
+
+    app.aboutToQuit.connect(_cleanup_hotkey)
+
+    # 第二个实例启动时，由网络线程 emit 信号，Qt 会排队到主线程执行
+    inst.listen(lambda: win.show_requested.emit())
 
     win.show_and_focus()
     if testing:
         selftest(app, win)
-    return app.exec()
+    code = app.exec()
+    log(f"退出（code={code}）")
+    return code
 
 
 if __name__ == "__main__":

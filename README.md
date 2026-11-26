@@ -204,6 +204,13 @@ python -m pip install --target server/vendor -i https://pypi.tuna.tsinghua.edu.c
 **`Ctrl+Alt+E` 没反应？**
 可能被别的软件占用了（某些截图/输入法工具会占用）。小窗标题栏右侧会显示「热键被占用」，这时从桌面图标或托盘打开即可。
 
+**桌面词典点了没反应 / 看不到窗口？**
+先看它的日志：`logs\desktop.log`，里面按时间记录了启动、显示、隐藏（连"为什么隐藏"都有）、热键注册结果。
+常见情况：
+- 日志里最后一条是「隐藏到托盘」→ 窗口在系统托盘里，点托盘图标或按 `Ctrl+Alt+E`
+- 日志里没有「显示窗口」→ 用 `桌面词典（调试）.bat` 启动，黑窗口会打印具体错误
+- 日志里「全局热键注册失败」→ 快捷键被别的软件占了，用桌面图标打开
+
 **卡片没进 Anki？**
 1. Anki 是否开着？
 2. 设置页点「测试连接」，看 AnkiConnect 是否连通
@@ -233,7 +240,7 @@ node tools/e2e_test.mjs            # 浏览器端到端：模拟双击 / 划选 
 node tools/ui_test.mjs             # 弹窗与设置页界面
 python tools/test_xlsx.py          # xlsx 读写往返
 python tools/test_translate.py     # 中英双向翻译与反查
-python tools/test_desktop.py       # 桌面窗：窗口属性 / 像素 / 双向翻译 / 保存
+python tools/test_desktop.py       # 桌面窗：窗口属性 / 像素 / 双向翻译 / 保存 / 显示隐藏回归
 python desktop/main.py --selftest  # 生成桌面窗截图
 ```
 
