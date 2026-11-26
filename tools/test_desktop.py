@@ -22,6 +22,8 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="repla
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "server", "vendor"))
 sys.path.insert(0, os.path.join(ROOT, "desktop"))
+# 测试用自己的日志，别污染正式运行时的 logs/desktop.log
+os.environ.setdefault("EE_LOG", os.path.join(ROOT, "logs", "desktop-test.log"))
 
 import importlib.util  # noqa: E402
 

@@ -70,7 +70,7 @@ from PySide6.QtWidgets import (  # noqa: E402
 
 API = os.environ.get("EE_API", "http://127.0.0.1:8766")
 INSTANCE_PORT = 8767
-LOG_PATH = os.path.join(ROOT, "logs", "desktop.log")
+LOG_PATH = os.environ.get("EE_LOG") or os.path.join(ROOT, "logs", "desktop.log")
 
 
 def log(msg: str) -> None:
