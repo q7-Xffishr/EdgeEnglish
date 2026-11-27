@@ -208,7 +208,7 @@ def make_icon(name: str, color: str, size: int = 18, filled: bool = False) -> QI
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing, True)
     p.scale(2.0, 2.0)
-    pen = QPen(QColor(color), 1.55)
+    pen = QPen(QColor(color), 1.45)
     pen.setCapStyle(Qt.RoundCap)
     pen.setJoinStyle(Qt.RoundJoin)
     p.setPen(pen)
@@ -346,7 +346,9 @@ def font_of(families, pt, weight=QFont.Normal, italic=False, tracking=None) -> Q
 
 
 class IconButton(QPushButton):
-    def __init__(self, icon_name, theme: Theme, tip="", size=28, parent=None):
+    """小号图标按钮：默认 22px 见方、图标 12px，避免贴住圆角被裁。"""
+
+    def __init__(self, icon_name, theme: Theme, tip="", size=22, parent=None):
         super().__init__(parent)
         self.theme = theme
         self._icon_name = icon_name
@@ -354,14 +356,16 @@ class IconButton(QPushButton):
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip(tip)
         self.setFlat(True)
-        self.setIconSize(QSize(int(size * 0.58), int(size * 0.58)))
+        self.setIconSize(QSize(int(size * 0.56), int(size * 0.56)))
         self.apply_theme(theme)
 
     def apply_theme(self, theme: Theme):
         self.theme = theme
-        self.setIcon(make_icon(self._icon_name, theme.muted, int(self.width() * 0.58)))
+        self.setIcon(make_icon(self._icon_name, theme.muted, max(10, int(self.width() * 0.56))))
         self.setStyleSheet(f"""
-            QPushButton {{ border:none; border-radius:7px; background:transparent; padding:0; }}
+            QPushButton {{
+                border:none; border-radius:6px; background:transparent; padding:0;
+            }}
             QPushButton:hover {{ background:{theme.hover}; }}
             QPushButton:pressed {{ background:{theme.accent_soft}; }}
             QPushButton:disabled {{ background:transparent; }}
@@ -674,31 +678,32 @@ class DesktopDict(QWidget):
         outer.addWidget(self.frame)
 
         lay = QVBoxLayout(self.frame)
-        lay.setContentsMargins(14, 11, 14, 12)
+        lay.setContentsMargins(15, 13, 15, 13)
         lay.setSpacing(0)
 
         # 标题栏
         head = QHBoxLayout()
-        head.setSpacing(5)
+        head.setSpacing(4)
         self.dot = QLabel("●")
         self.dot.setFont(font_of(F_TEXT, 6.5))
         self.lab_title = QLabel("桌面词典")
         self.lab_title.setFont(font_of(F_TEXT, 9.6, QFont.DemiBold))
         self.head_hint = KeyChip("Ctrl+Alt+E", t)
-        self.btn_pin = IconButton("pin", t, "取消置顶 / 恢复置顶")
+        self.btn_pin = IconButton("pin", t, "取消置顶 / 恢复置顶", 22)
         self.btn_pin.clicked.connect(self.toggle_pin)
-        self.btn_hide = IconButton("minus", t, "收进托盘")
+        self.btn_hide = IconButton("minus", t, "收进托盘", 22)
         self.btn_hide.clicked.connect(lambda: self.hide_to_tray("点最小化"))
-        self.btn_close = IconButton("close", t, "收进托盘（不退出）")
+        self.btn_close = IconButton("close", t, "收进托盘（不退出）", 22)
         self.btn_close.clicked.connect(lambda: self.hide_to_tray("点关闭"))
         head.addWidget(self.dot)
         head.addWidget(self.lab_title)
         head.addStretch(1)
         head.addWidget(self.head_hint)
-        head.addSpacing(4)
+        head.addSpacing(6)
         head.addWidget(self.btn_pin)
         head.addWidget(self.btn_hide)
         head.addWidget(self.btn_close)
+        head.setContentsMargins(0, 1, 0, 1)
         lay.addLayout(head)
         lay.addSpacing(10)
 
@@ -718,7 +723,7 @@ class DesktopDict(QWidget):
         self.input.returnPressed.connect(self.on_search)
         self.input.textChanged.connect(self._on_text_changed)
         self.input.installEventFilter(self)
-        self.btn_go = IconButton("search", t, "翻译（Enter）", 26)
+        self.btn_go = IconButton("search", t, "翻译（Enter）", 24)
         self.btn_go.clicked.connect(self.on_search)
         bx.addWidget(self.lab_icon)
         bx.addWidget(self.input, 1)
@@ -733,11 +738,11 @@ class DesktopDict(QWidget):
         self.dir_label.setFont(font_of(F_TEXT, 8.6))
         self.status = QLabel("就绪")
         self.status.setFont(font_of(F_TEXT, 8.6))
-        self.btn_copy = IconButton("copy", t, "复制结果", 26)
+        self.btn_copy = IconButton("copy", t, "复制结果", 22)
         self.btn_copy.clicked.connect(self.on_copy)
-        self.btn_ai = IconButton("sparkle", t, "AI 详解 / 更地道的翻译", 26)
+        self.btn_ai = IconButton("sparkle", t, "AI 详解 / 更地道的翻译", 22)
         self.btn_ai.clicked.connect(self.on_ai)
-        self.btn_speak = IconButton("speaker", t, "朗读", 26)
+        self.btn_speak = IconButton("speaker", t, "朗读", 22)
         self.btn_speak.clicked.connect(self.on_speak)
         meta.addWidget(self.dir_label)
         meta.addStretch(1)

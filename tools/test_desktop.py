@@ -86,6 +86,21 @@ ok("透明背景已开启", win.testAttribute(Qt.WA_TranslucentBackground))
 ok("窗口尺寸合理", win.width() >= 380 and win.height() >= 320,
    f"{win.width()}x{win.height()} (含阴影外边距)")
 
+# ---------- 标题栏操作按钮：尺寸不能过大、不能被圆角裁到 ----------
+head_btns = [("pin", win.btn_pin), ("minus", win.btn_hide), ("close", win.btn_close)]
+sizes = [(n, b.width(), b.height()) for n, b in head_btns]
+ok("标题栏按钮尺寸 ≤24px", all(w <= 24 and h <= 24 for _, w, h in sizes), str(sizes))
+icons = [(n, b.iconSize().width()) for n, b in head_btns]
+ok("标题栏图标 ≤14px", all(w <= 14 for _, w in icons), str(icons))
+fr = win.frame.rect()
+insets = []
+for n, b in head_btns:
+    g = b.geometry()
+    insets.append((n, g.left(), g.top(), fr.width() - g.right() - 1, fr.height() - g.bottom() - 1))
+worst = min(min(i[1], i[2], i[3]) for i in insets) if insets else 0
+ok("标题栏按钮离面板边缘 ≥8px（圆角不会裁到）", worst >= 8,
+   f"最小边距={worst}  {insets}")
+
 # ---------- 3 像素采样 ----------
 pix = win.grab()
 img = pix.toImage()
