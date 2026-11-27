@@ -22,8 +22,9 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="repla
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "server", "vendor"))
 sys.path.insert(0, os.path.join(ROOT, "desktop"))
-# 测试用自己的日志，别污染正式运行时的 logs/desktop.log
+# 测试用自己的日志和窗口状态文件，别污染正式运行时
 os.environ.setdefault("EE_LOG", os.path.join(ROOT, "logs", "desktop-test.log"))
+os.environ.setdefault("EE_SETTINGS", os.path.join(ROOT, "logs", "desktop-test.json"))
 
 import importlib.util  # noqa: E402
 
@@ -31,7 +32,8 @@ spec = importlib.util.spec_from_file_location("ee_main", os.path.join(ROOT, "des
 ee = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ee)
 
-from PySide6.QtCore import Qt, QTimer, QEventLoop  # noqa: E402
+from PySide6.QtCore import QPoint, Qt, QTimer, QEventLoop  # noqa: E402
+from PySide6.QtGui import QColor, QImage, QPainter  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget  # noqa: E402
 
 results = []
@@ -89,17 +91,46 @@ ok("窗口尺寸合理", win.width() >= 380 and win.height() >= 320,
 # ---------- 标题栏操作按钮：尺寸不能过大、不能被圆角裁到 ----------
 head_btns = [("pin", win.btn_pin), ("minus", win.btn_hide), ("close", win.btn_close)]
 sizes = [(n, b.width(), b.height()) for n, b in head_btns]
-ok("标题栏按钮尺寸 ≤24px", all(w <= 24 and h <= 24 for _, w, h in sizes), str(sizes))
-icons = [(n, b.iconSize().width()) for n, b in head_btns]
-ok("标题栏图标 ≤14px", all(w <= 14 for _, w in icons), str(icons))
+ok("标题栏按钮尺寸 ≤22px", all(w <= 22 and h <= 22 for _, w, h in sizes), str(sizes))
+glyphs = [(n, getattr(b, "_glyph", 0)) for n, b in head_btns]
+ok("标题栏字形 ≤12px", all(g <= 12 for _, g in glyphs), str(glyphs))
 fr = win.frame.rect()
 insets = []
 for n, b in head_btns:
     g = b.geometry()
-    insets.append((n, g.left(), g.top(), fr.width() - g.right() - 1, fr.height() - g.bottom() - 1))
+    insets.append((n, g.left(), g.top(), fr.width() - g.right() - 1))
 worst = min(min(i[1], i[2], i[3]) for i in insets) if insets else 0
 ok("标题栏按钮离面板边缘 ≥8px（圆角不会裁到）", worst >= 8,
    f"最小边距={worst}  {insets}")
+
+# ---------- 每个图标按钮必须真的画出字形（这是"看不到图标"的回归测试）----------
+def glyph_pixels(b):
+    """先铺白底再渲染按钮，只数明显偏深的像素（=字形笔画）。
+
+    直接 grab() 会把控件背景整块填满，数出来全是背景，测不出问题。
+    """
+    img = QImage(b.width(), b.height(), QImage.Format_ARGB32)
+    img.fill(QColor(Qt.white))
+    p = QPainter(img)
+    b.render(p, QPoint(0, 0))
+    p.end()
+    n = 0
+    for y in range(img.height()):
+        for x in range(img.width()):
+            c = img.pixelColor(x, y)
+            diff = max(abs(c.red() - 255), abs(c.green() - 255), abs(c.blue() - 255))
+            if diff > 40:
+                n += 1
+    return n
+
+
+all_btns = [("pin", win.btn_pin), ("minus", win.btn_hide), ("close", win.btn_close),
+            ("copy", win.btn_copy), ("ai", win.btn_ai), ("speak", win.btn_speak),
+            ("go", win.btn_go)]
+pix_counts = {n: glyph_pixels(b) for n, b in all_btns}
+ok("每个图标按钮都画出了字形像素", all(v > 8 for v in pix_counts.values()), str(pix_counts))
+search_px = glyph_pixels(win.glyph_search)
+ok("输入框放大镜图标已绘制", search_px > 8, f"{search_px} px")
 
 # ---------- 3 像素采样 ----------
 pix = win.grab()

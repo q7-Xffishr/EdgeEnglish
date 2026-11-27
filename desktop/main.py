@@ -65,9 +65,9 @@ from PySide6.QtGui import (  # noqa: E402
     QPainterPath, QPalette, QPen, QPixmap,
 )
 from PySide6.QtWidgets import (  # noqa: E402
-    QApplication, QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QLayout,
-    QLineEdit, QMenu, QPushButton, QScrollArea, QSizePolicy, QStyle, QSystemTrayIcon,
-    QVBoxLayout, QWidget,
+    QAbstractButton, QApplication, QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLabel,
+    QLayout, QLineEdit, QMenu, QPushButton, QScrollArea, QSizePolicy, QStyle,
+    QSystemTrayIcon, QVBoxLayout, QWidget,
 )
 
 API = os.environ.get("EE_API", "http://127.0.0.1:8766")
@@ -201,26 +201,24 @@ def keep(task: Task, store: list) -> Task:
 # ==========================================================================
 # 手绘矢量图标
 # ==========================================================================
-def make_icon(name: str, color: str, size: int = 18, filled: bool = False) -> QIcon:
-    pm = QPixmap(size * 2, size * 2)
-    pm.setDevicePixelRatio(2)
-    pm.fill(Qt.transparent)
-    p = QPainter(pm)
-    p.setRenderHint(QPainter.Antialiasing, True)
-    p.scale(2.0, 2.0)
-    pen = QPen(QColor(color), 1.45)
+def draw_glyph(p: QPainter, name: str, s: float, color: str, pen_w: float = 1.45) -> None:
+    """在 (0,0)-(s,s) 的局部坐标里画一个线性图标。
+
+    不用 QIcon / QPixmap：QIcon 在非整数缩放（1.25/1.5 倍屏）下会算错
+    尺寸，导致图标画不出来。直接画到按钮的 paintEvent 里最稳。
+    """
+    pen = QPen(QColor(color), pen_w)
     pen.setCapStyle(Qt.RoundCap)
     pen.setJoinStyle(Qt.RoundJoin)
     p.setPen(pen)
-    p.setBrush(QColor(color) if filled else Qt.NoBrush)
-    s = float(size)
+    p.setBrush(Qt.NoBrush)
 
     if name == "search":
         p.drawEllipse(QRectF(s * 0.16, s * 0.16, s * 0.52, s * 0.52))
         p.drawLine(QPointF(s * 0.63, s * 0.63), QPointF(s * 0.86, s * 0.86))
     elif name == "star":
         path = QPainterPath()
-        cx, cy, r = s / 2, s / 2, s * 0.38
+        cx, cy, r = s / 2, s / 2, s * 0.40
         for i in range(5):
             a1 = math.radians(-90 + i * 72)
             a2 = math.radians(-90 + i * 72 + 36)
@@ -235,19 +233,19 @@ def make_icon(name: str, color: str, size: int = 18, filled: bool = False) -> QI
         p.drawPath(path)
     elif name == "speaker":
         path = QPainterPath()
-        path.moveTo(QPointF(s * 0.18, s * 0.38))
-        path.lineTo(QPointF(s * 0.32, s * 0.38))
-        path.lineTo(QPointF(s * 0.50, s * 0.22))
-        path.lineTo(QPointF(s * 0.50, s * 0.78))
-        path.lineTo(QPointF(s * 0.32, s * 0.62))
-        path.lineTo(QPointF(s * 0.18, s * 0.62))
+        path.moveTo(QPointF(s * 0.16, s * 0.38))
+        path.lineTo(QPointF(s * 0.30, s * 0.38))
+        path.lineTo(QPointF(s * 0.48, s * 0.22))
+        path.lineTo(QPointF(s * 0.48, s * 0.78))
+        path.lineTo(QPointF(s * 0.30, s * 0.62))
+        path.lineTo(QPointF(s * 0.16, s * 0.62))
         path.closeSubpath()
         p.drawPath(path)
-        p.drawArc(QRectF(s * 0.47, s * 0.28, s * 0.34, s * 0.44), -62 * 16, 124 * 16)
+        p.drawArc(QRectF(s * 0.46, s * 0.28, s * 0.32, s * 0.44), -62 * 16, 124 * 16)
     elif name == "sparkle":
         path = QPainterPath()
-        cx, cy = s / 2, s / 2
-        r1, r2 = s * 0.40, s * 0.11
+        cx, cy = s * 0.44, s * 0.56
+        r1, r2 = s * 0.34, s * 0.09
         path.moveTo(QPointF(cx, cy - r1))
         path.quadTo(QPointF(cx + r2, cy - r2), QPointF(cx + r1, cy))
         path.quadTo(QPointF(cx + r2, cy + r2), QPointF(cx, cy + r1))
@@ -255,7 +253,7 @@ def make_icon(name: str, color: str, size: int = 18, filled: bool = False) -> QI
         path.quadTo(QPointF(cx - r2, cy - r2), QPointF(cx, cy - r1))
         p.drawPath(path)
         small = QPainterPath()
-        scx, scy, sr = s * 0.79, s * 0.22, s * 0.13
+        scx, scy, sr = s * 0.80, s * 0.22, s * 0.12
         small.moveTo(QPointF(scx, scy - sr))
         small.quadTo(QPointF(scx + sr * 0.3, scy - sr * 0.3), QPointF(scx + sr, scy))
         small.quadTo(QPointF(scx + sr * 0.3, scy + sr * 0.3), QPointF(scx, scy + sr))
@@ -263,23 +261,34 @@ def make_icon(name: str, color: str, size: int = 18, filled: bool = False) -> QI
         small.quadTo(QPointF(scx - sr * 0.3, scy - sr * 0.3), QPointF(scx, scy - sr))
         p.drawPath(small)
     elif name == "pin":
-        p.drawLine(QPointF(s * 0.5, s * 0.16), QPointF(s * 0.5, s * 0.40))
+        p.drawLine(QPointF(s * 0.5, s * 0.14), QPointF(s * 0.5, s * 0.38))
         path = QPainterPath()
-        path.moveTo(QPointF(s * 0.26, s * 0.40))
-        path.lineTo(QPointF(s * 0.74, s * 0.40))
-        path.lineTo(QPointF(s * 0.63, s * 0.62))
-        path.lineTo(QPointF(s * 0.37, s * 0.62))
+        path.moveTo(QPointF(s * 0.26, s * 0.38))
+        path.lineTo(QPointF(s * 0.74, s * 0.38))
+        path.lineTo(QPointF(s * 0.63, s * 0.60))
+        path.lineTo(QPointF(s * 0.37, s * 0.60))
         path.closeSubpath()
         p.drawPath(path)
-        p.drawLine(QPointF(s * 0.5, s * 0.62), QPointF(s * 0.5, s * 0.86))
+        p.drawLine(QPointF(s * 0.5, s * 0.60), QPointF(s * 0.5, s * 0.86))
     elif name == "close":
-        p.drawLine(QPointF(s * 0.29, s * 0.29), QPointF(s * 0.71, s * 0.71))
-        p.drawLine(QPointF(s * 0.71, s * 0.29), QPointF(s * 0.29, s * 0.71))
+        p.drawLine(QPointF(s * 0.28, s * 0.28), QPointF(s * 0.72, s * 0.72))
+        p.drawLine(QPointF(s * 0.72, s * 0.28), QPointF(s * 0.28, s * 0.72))
     elif name == "minus":
-        p.drawLine(QPointF(s * 0.27, s * 0.5), QPointF(s * 0.73, s * 0.5))
+        p.drawLine(QPointF(s * 0.26, s * 0.5), QPointF(s * 0.74, s * 0.5))
     elif name == "copy":
-        p.drawRoundedRect(QRectF(s * 0.18, s * 0.28, s * 0.44, s * 0.50), 2.2, 2.2)
-        p.drawRoundedRect(QRectF(s * 0.34, s * 0.16, s * 0.46, s * 0.36), 2.2, 2.2)
+        p.drawRoundedRect(QRectF(s * 0.18, s * 0.30, s * 0.44, s * 0.48), 2.0, 2.0)
+        p.drawRoundedRect(QRectF(s * 0.34, s * 0.18, s * 0.46, s * 0.34), 2.0, 2.0)
+
+
+def make_icon(name: str, color: str, size: int = 18) -> QIcon:
+    """给托盘/窗口图标用。按钮里请直接用 draw_glyph（避免 DPI 缩放问题）。"""
+    pm = QPixmap(size * 4, size * 4)
+    pm.setDevicePixelRatio(4.0)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing, True)
+    p.scale(4.0, 4.0)
+    draw_glyph(p, name, float(size), color, 1.45)
     p.end()
     return QIcon(pm)
 
@@ -345,31 +354,98 @@ def font_of(families, pt, weight=QFont.Normal, italic=False, tracking=None) -> Q
     return f
 
 
-class IconButton(QPushButton):
-    """小号图标按钮：默认 22px 见方、图标 12px，避免贴住圆角被裁。"""
+class Glyph(QWidget):
+    """一个只会画矢量字形的小控件（替代 QLabel+QPixmap 图标）。"""
 
-    def __init__(self, icon_name, theme: Theme, tip="", size=22, parent=None):
+    def __init__(self, name: str, theme: Theme, px: int = 14, color: str | None = None,
+                 parent=None):
+        super().__init__(parent)
+        self._name = name
+        self._ink = color
+        self.theme = theme
+        self._px = px
+        self.setFixedSize(px, px)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+
+    def set_ink(self, color: str):
+        self._ink = color
+        self.update()
+
+    def apply_theme(self, theme: Theme):
+        self.theme = theme
+        self.update()
+
+    def paintEvent(self, ev):  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        ink = self._ink or self.theme.muted
+        draw_glyph(p, self._name, float(self._px), ink, 1.35)
+
+
+class IconButton(QAbstractButton):
+    """自己画字形的图标按钮。
+
+    不用 setIcon(QIcon)：QIcon 在 1.25/1.5 倍这类非整数缩放下会算错
+    像素尺寸，导致图标整个画不出来（表现为"按钮上什么都没有"）。
+    """
+
+    def __init__(self, icon_name, theme: Theme, tip="", size=20, glyph=11, parent=None):
         super().__init__(parent)
         self.theme = theme
-        self._icon_name = icon_name
+        self._name = icon_name
+        self._glyph = glyph
+        self._ink = None
+        self._hover = False
         self.setFixedSize(size, size)
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip(tip)
-        self.setFlat(True)
-        self.setIconSize(QSize(int(size * 0.56), int(size * 0.56)))
+        self.setFocusPolicy(Qt.NoFocus)
         self.apply_theme(theme)
 
     def apply_theme(self, theme: Theme):
         self.theme = theme
-        self.setIcon(make_icon(self._icon_name, theme.muted, max(10, int(self.width() * 0.56))))
-        self.setStyleSheet(f"""
-            QPushButton {{
-                border:none; border-radius:6px; background:transparent; padding:0;
-            }}
-            QPushButton:hover {{ background:{theme.hover}; }}
-            QPushButton:pressed {{ background:{theme.accent_soft}; }}
-            QPushButton:disabled {{ background:transparent; }}
-        """)
+        self.update()
+
+    def set_glyph(self, name: str):
+        self._name = name
+        self.update()
+
+    def set_ink(self, color: str | None):
+        self._ink = color
+        self.update()
+
+    def enterEvent(self, ev):  # noqa: N802
+        self._hover = True
+        self.update()
+
+    def leaveEvent(self, ev):  # noqa: N802
+        self._hover = False
+        self.update()
+
+    def paintEvent(self, ev):  # noqa: N802
+        t = self.theme
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        bg = None
+        if not self.isEnabled():
+            bg = None
+        elif self.isDown():
+            bg = QColor(t.accent)
+            bg.setAlpha(46)
+        elif self._hover:
+            bg = QColor(t.text)
+            bg.setAlpha(20)
+        if bg is not None:
+            p.setPen(Qt.NoPen)
+            p.setBrush(bg)
+            p.drawRoundedRect(r, 6, 6)
+        ink = self._ink
+        if ink is None:
+            ink = t.muted if self.isEnabled() else t.faint
+        g = float(self._glyph)
+        p.translate((self.width() - g) / 2.0, (self.height() - g) / 2.0)
+        draw_glyph(p, self._name, g, ink, 1.35)
 
 
 class KeyChip(QLabel):
@@ -689,11 +765,11 @@ class DesktopDict(QWidget):
         self.lab_title = QLabel("桌面词典")
         self.lab_title.setFont(font_of(F_TEXT, 9.6, QFont.DemiBold))
         self.head_hint = KeyChip("Ctrl+Alt+E", t)
-        self.btn_pin = IconButton("pin", t, "取消置顶 / 恢复置顶", 22)
+        self.btn_pin = IconButton("pin", t, "取消置顶 / 恢复置顶", 20, 11)
         self.btn_pin.clicked.connect(self.toggle_pin)
-        self.btn_hide = IconButton("minus", t, "收进托盘", 22)
+        self.btn_hide = IconButton("minus", t, "收进托盘", 20, 11)
         self.btn_hide.clicked.connect(lambda: self.hide_to_tray("点最小化"))
-        self.btn_close = IconButton("close", t, "收进托盘（不退出）", 22)
+        self.btn_close = IconButton("close", t, "收进托盘（不退出）", 20, 11)
         self.btn_close.clicked.connect(lambda: self.hide_to_tray("点关闭"))
         head.addWidget(self.dot)
         head.addWidget(self.lab_title)
@@ -713,8 +789,7 @@ class DesktopDict(QWidget):
         bx = QHBoxLayout(self.search_box)
         bx.setContentsMargins(9, 6, 7, 6)
         bx.setSpacing(7)
-        self.lab_icon = QLabel()
-        self.lab_icon.setFixedSize(16, 16)
+        self.glyph_search = Glyph("search", t, 14)
         self.input = QLineEdit()
         self.input.setFrame(False)
         self.input.setPlaceholderText("输入中文或英文，回车翻译…")
@@ -723,9 +798,9 @@ class DesktopDict(QWidget):
         self.input.returnPressed.connect(self.on_search)
         self.input.textChanged.connect(self._on_text_changed)
         self.input.installEventFilter(self)
-        self.btn_go = IconButton("search", t, "翻译（Enter）", 24)
+        self.btn_go = IconButton("search", t, "翻译（Enter）", 22, 12)
         self.btn_go.clicked.connect(self.on_search)
-        bx.addWidget(self.lab_icon)
+        bx.addWidget(self.glyph_search)
         bx.addWidget(self.input, 1)
         bx.addWidget(self.btn_go)
         lay.addWidget(self.search_box)
@@ -738,11 +813,11 @@ class DesktopDict(QWidget):
         self.dir_label.setFont(font_of(F_TEXT, 8.6))
         self.status = QLabel("就绪")
         self.status.setFont(font_of(F_TEXT, 8.6))
-        self.btn_copy = IconButton("copy", t, "复制结果", 22)
+        self.btn_copy = IconButton("copy", t, "复制结果", 20, 11)
         self.btn_copy.clicked.connect(self.on_copy)
-        self.btn_ai = IconButton("sparkle", t, "AI 详解 / 更地道的翻译", 22)
+        self.btn_ai = IconButton("sparkle", t, "AI 详解 / 更地道的翻译", 20, 12)
         self.btn_ai.clicked.connect(self.on_ai)
-        self.btn_speak = IconButton("speaker", t, "朗读", 22)
+        self.btn_speak = IconButton("speaker", t, "朗读", 20, 12)
         self.btn_speak.clicked.connect(self.on_speak)
         meta.addWidget(self.dir_label)
         meta.addStretch(1)
@@ -774,11 +849,9 @@ class DesktopDict(QWidget):
         foot = QHBoxLayout()
         foot.setContentsMargins(0, 8, 0, 0)
         foot.setSpacing(6)
-        self.btn_save = QPushButton("保存单词")
+        self.btn_save = QPushButton("★ 保存单词")
         self.btn_save.setCursor(Qt.PointingHandCursor)
         self.btn_save.setFont(font_of(F_TEXT, 9.2, QFont.DemiBold))
-        self.btn_save.setIcon(make_icon("star", "#ffffff", 14))
-        self.btn_save.setIconSize(QSize(14, 14))
         self.btn_save.clicked.connect(self.on_save)
         self.kb_enter = KeyChip("Enter", t)
         self.kb_esc = KeyChip("Esc", t)
@@ -823,7 +896,7 @@ class DesktopDict(QWidget):
             QLineEdit {{ background:transparent; border:none; color:{t.text}; }}
             QLineEdit:focus {{ border:none; }}
         """)
-        self.lab_icon.setPixmap(make_icon("search", t.muted, 16).pixmap(16, 16))
+        self.glyph_search.set_ink(t.muted)
 
         self.btn_save.setStyleSheet(f"""
             QPushButton {{
@@ -834,7 +907,6 @@ class DesktopDict(QWidget):
             QPushButton:pressed {{ background:{t.accent_press}; }}
             QPushButton:disabled {{ background:{t.surface}; color:{t.faint}; }}
         """)
-        self.btn_save.setIcon(make_icon("star", "#ffffff", 14))
 
         self.scroll.setStyleSheet(f"""
             QScrollArea {{ background:transparent; border:none; }}
@@ -845,7 +917,7 @@ class DesktopDict(QWidget):
             QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background:transparent; }}
         """)
         self.body.setStyleSheet("background:transparent;")
-        self.btn_pin.setIcon(make_icon("pin", t.accent if self._pinned else t.muted, 16))
+        self.btn_pin.set_ink(t.accent if self._pinned else None)
         self.frame.update()
 
     def eventFilter(self, obj, ev):  # noqa: N802
@@ -893,6 +965,11 @@ class DesktopDict(QWidget):
 
     # ---------------- 位置记忆 ----------------
     def _settings_file(self) -> str:
+        # 允许用环境变量重定向（测试用，避免动到用户真实的窗口位置/置顶状态）
+        override = os.environ.get("EE_SETTINGS")
+        if override:
+            os.makedirs(os.path.dirname(override) or ".", exist_ok=True)
+            return override
         d = os.path.join(os.environ.get("APPDATA") or ROOT, "EdgeEnglish")
         os.makedirs(d, exist_ok=True)
         return os.path.join(d, "desktop.json")
@@ -1545,15 +1622,15 @@ class DesktopDict(QWidget):
             if res.get("ok"):
                 self.btn_save.setText("已存入生词本")
                 self.status.setText("卡片后台生成中，几秒后进 Anki")
-                QTimer.singleShot(2600, lambda: (self.btn_save.setText("保存单词"),
+                QTimer.singleShot(2600, lambda: (self.btn_save.setText("★ 保存单词"),
                                                  self.btn_save.setEnabled(True)))
             else:
-                self.btn_save.setText("保存单词")
+                self.btn_save.setText("★ 保存单词")
                 self.btn_save.setEnabled(True)
                 self.status.setText(res.get("error") or "保存失败")
 
         def on_fail(msg):
-            self.btn_save.setText("保存单词")
+            self.btn_save.setText("★ 保存单词")
             self.btn_save.setEnabled(True)
             self.status.setText(msg)
 
