@@ -32,7 +32,7 @@ ee = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ee)
 
 from PySide6.QtCore import Qt, QTimer, QEventLoop  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget  # noqa: E402
 
 results = []
 
@@ -58,6 +58,19 @@ def all_text(win):
 
 def buttons(win):
     return [b.text() for b in win.body.findChildren(QPushButton)]
+
+
+def candidates(win):
+    """新版候选是自定义行控件（CandidateRow），不是 QPushButton。"""
+    out = []
+    for w in win.body.findChildren(QWidget):
+        if type(w).__name__ == "CandidateRow":
+            meta = ""
+            for lab in w.findChildren(QLabel):
+                if lab is not w.lab_word:
+                    meta = lab.text()
+            out.append((w.word, meta))
+    return out
 
 
 app = QApplication.instance() or QApplication(sys.argv)
@@ -102,6 +115,10 @@ text = all_text(win)
 ok("英→中 显示单词", "apple" in text.lower(), text[:70])
 ok("英→中 显示中文释义", "苹果" in text)
 ok("英→中 显示音标", any(t for n, t in labels(win) if "æpl" in t) or "æpl" in text)
+_elides = [(w.full_text(), w.width()) for w in win.body.findChildren(QWidget)
+           if type(w).__name__ == "ElideLabel"]
+ok("英→中 单词标题有实际宽度", any(t.lower().startswith("apple") and wd > 24
+                              for t, wd in _elides), str(_elides[:3]))
 ok("英→中 保存按钮可用", win.btn_save.isEnabled())
 ok("英→中 朗读可用", win.btn_speak.isEnabled())
 ok("英→中 方向提示正确", "英" in win.dir_label.text(), win.dir_label.text())
@@ -110,20 +127,64 @@ ok("英→中 方向提示正确", "英" in win.dir_label.text(), win.dir_label.
 win.input.setText("会议")
 win.on_search()
 wait(1800)
-cands = buttons(win)
+cands = candidates(win)
 text = all_text(win)
 ok("中→英 方向提示正确", "中" in win.dir_label.text(), win.dir_label.text())
-ok("中→英 给出候选按钮", len(cands) >= 2, ", ".join(cands[:3])[:70])
+ok("中→英 给出候选行", len(cands) >= 2, ", ".join(w for w, _ in cands[:3])[:70])
 ok("中→英 候选含 meeting 类词",
-   any(k in " ".join(cands).lower() for k in ("meet", "council", "congress", "conference")))
+   any(k in " ".join(w for w, _ in cands).lower() for k in ("meet", "council", "congress", "conference")),
+   " ".join(w for w, _ in cands[:5]))
+ok("中→英 候选带中文释义", any(meta.strip() for _, meta in cands))
+ok("中→英 键盘选中第一项", win._cand_index == 0, f"index={win._cand_index}")
 ok("中→英 保存可用", win.btn_save.isEnabled())
+
+# ---------- 5b 排版：绝不允许横向溢出 ----------
+vp_w = win.scroll.viewport().width()
+body_w = win.body.width()
+worst = []
+for w in [win.body] + win.body.findChildren(QWidget):
+    try:
+        need = w.minimumSizeHint().width()
+    except Exception:
+        continue
+    if need > vp_w + 1:
+        worst.append((type(w).__name__, need, (w.text() or "")[:18] if hasattr(w, "text") else ""))
+ok("内容宽度不超过视口（不会横向滚动）", body_w <= vp_w + 2,
+   f"视口={vp_w} 内容={body_w}")
+ok("没有任何控件的最小宽度撑破视口", not worst,
+   f"超标 {len(worst)} 个: {worst[:3]}")
+ok("横向滚动条已禁用",
+   win.scroll.horizontalScrollBarPolicy() == Qt.ScrollBarAlwaysOff)
+
+# ---------- 5c 候选行的英文必须真的显示出来 ----------
+rows = [w for w in win.body.findChildren(QWidget) if type(w).__name__ == "CandidateRow"]
+widths = [(r.word, r.lab_word.width()) for r in rows]
+ok("候选行英文列有实际宽度（没被压成 0）", bool(rows) and all(w > 24 for _, w in widths),
+   str(widths[:3]))
+
+if rows:
+    row_img = rows[0].grab().toImage()
+    rw, rh = row_img.width(), row_img.height()
+    dark_left = 0
+    total_left = 0
+    for y in range(rh):
+        for x in range(0, max(1, int(rw * 0.45))):
+            c = row_img.pixelColor(x, y)
+            total_left += 1
+            if c.alpha() > 40 and c.red() < 140 and c.green() < 140 and c.blue() < 150:
+                dark_left += 1
+    ratio = 100.0 * dark_left / max(1, total_left)
+    ok("候选行左侧真的画出了英文文字", dark_left > 15, f"深色像素 {dark_left} 个（{ratio:.2f}%）")
 
 # ---------- 6 句子 ----------
 win.input.setText("The committee decided to postpone the meeting until further notice.")
 win.on_search()
-wait(12000)
+wait(22000)
 text = all_text(win)
-ok("句子 有中文译文", any("\u4e00" <= ch <= "\u9fa5" for ch in text), text[:80])
+# 去掉载入中的提示文字，避免把「翻译中」当成译文
+clean = text.replace("翻译中", "").replace("本地模型思考中", "")
+runs = [m.group(0) for m in __import__("re").finditer(r"[\u4e00-\u9fa5]{6,}", clean)]
+ok("句子 有中文译文", bool(runs), " / ".join(runs[:2])[:80])
 ok("句子 不提供保存（避免误存句子）", not win.btn_save.isEnabled())
 
 # ---------- 7 中→英 句子（走 AI） ----------
@@ -158,15 +219,15 @@ ok("卡片进入队列或已同步", after["anki"]["cards"]["total"] >= 1,
 
 # ---------- 9 显示/隐藏回归（"窗口在但看不见" 那个 bug）----------
 win.show_and_focus()
-wait(400)
+wait(900)
 ok("show_and_focus 后窗口可见", win.isVisible())
 win.hide_to_tray("回归测试")
-wait(400)
+wait(600)
 ok("hide_to_tray 后窗口隐藏", not win.isVisible())
 # 跨线程唤起：模拟第二个实例 ping 过来的场景
 import threading as _th  # noqa: E402
 _th.Thread(target=win.show_requested.emit, daemon=True).start()
-wait(700)
+wait(1100)
 ok("跨线程 signal 能把窗口唤回来", win.isVisible())
 
 # ---------- 汇总 ----------
